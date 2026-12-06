@@ -84,6 +84,9 @@ BOARD_INFINIX_DYNAMIC_PARTITIONS_SIZE := 9122611200
 # Platform
 TARGET_BOARD_PLATFORM := mt6765
 
+# Ramdisk compression: use GZIP for a smaller boot image
+BOARD_RAMDISK_USE_LZ4 := false
+
 # Recovery
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery.fstab
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
