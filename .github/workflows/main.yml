@@ -6,7 +6,6 @@ on:
       target_repo:
         description: 'Target repository URL (e.g., https://github.com/user/repo.git)'
         required: true
-        default: 'https://github.com/USER/DEVICE_TREE.git'
       commit_message:
         description: 'Commit message'
         required: false
@@ -20,22 +19,25 @@ jobs:
   upload:
     name: Upload Source Files
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     
     steps:
-      - name: Checkout current workspace
+      - name: Checkout current directory
         uses: actions/checkout@v4
         with:
-          path: /workspace
+          path: /home/runner/work/OFOX_X6525B
+          ref: ${{ github.ref }}
+        default:
+          path: /home/runner/work/OFOX_X6525B
 
       - name: Set up Git
         run: |
-          apt-get update -qq && apt-get install -qq -y git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Initialize Git repo in workspace
+      - name: Initialize Git repo in current directory
         run: |
-          cd /workspace
+          cd /home/runner/work/OFOX_X6525B
           git init
           git add .
           git commit -m "${{ github.event.inputs.commit_message || 'Upload OrangeFox source for Infinix X6525B' }}"
@@ -44,25 +46,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd /workspace
-          # Remove existing remote if exists
-          git remote remove origin 2>/dev/null || true
-          # Add the target repository
+          cd /home/runner/work/OFOX_X6525B
           git remote add origin "${{ github.event.inputs.target_repo }}"
-          # Force push to the specified branch
           git push -u origin "${{ github.event.inputs.branch || 'main' }}":main --force
 
       - name: Verify upload
         run: |
-          echo "Files uploaded successfully:"
-          cd /workspace
+          cd /home/runner/work/OFOX_X6525B
           git log --oneline -3
           echo "Remote URL: $(git remote get-url origin)"
           echo "Files in repo:"
-          ls -la /workspace/ | head -20
+          ls -la
 
       - name: Output repository info
         run: |
           echo "Repository: ${{ github.event.inputs.target_repo }}"
           echo "Branch: ${{ github.event.inputs.branch || 'main' }}"
-          echo "Commit: $(cd /workspace && git rev-parse HEAD)"
+          echo "Commit: $(cd /home/runner/work/OFOX_X6525B && git rev-parse HEAD)"
