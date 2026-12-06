@@ -11,7 +11,14 @@ DEVICE_PATH := device/infinix/X6525B
 # For building with minimal manifest
 ALLOW_MISSING_DEPENDENCIES := true
 
-# Recovery is packed into boot.img (32 MiB); device has no separate recovery partition.
+# A/B
+AB_OTA_UPDATER := true
+AB_OTA_PARTITIONS += \
+    system \
+    product \
+    boot \
+    system_ext \
+    vendor
 BOARD_USES_RECOVERY_AS_BOOT := true
 
 # Architecture
@@ -63,6 +70,7 @@ endif
 # Partitions - verified
 BOARD_FLASH_BLOCK_SIZE := 131072 # (BOARD_KERNEL_PAGESIZE * 64)
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 33554432
 BOARD_HAS_LARGE_FILESYSTEM := true
 BOARD_SYSTEMIMAGE_PARTITION_TYPE := ext4
 BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
