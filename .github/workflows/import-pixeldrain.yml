@@ -69,7 +69,7 @@ jobs:
           root = os.getcwd()
 
           def safe_name(raw):
-              name = raw.replace("\\\\", "/")
+              name = raw.replace("\\", "/")
               path = PurePosixPath(name)
               if path.is_absolute() or not path.parts:
                   raise ValueError(f"Unsafe archive path: {raw!r}")
