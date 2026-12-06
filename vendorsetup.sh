@@ -7,6 +7,7 @@ add_lunch_combo of_X6525B-user
 add_lunch_combo of_X6525B-userdebug
 add_lunch_combo of_X6525B-eng
 
+export FOX_AB_DEVICE=1
 export TW_DEFAULT_LANGUAGE="en"
 export ALLOW_MISSING_DEPENDENCIES=true
 export LC_ALL="C"
@@ -30,7 +31,9 @@ export OF_USE_LZ4_COMPRESSION=1
 export OF_FLASHLIGHT_ENABLE=0
 export FOX_NO_SAMSUNG_SPECIAL=1
 export OF_FORCE_PREBUILT_KERNEL=1
+export FOX_VIRTUAL_AB_DEVICE=1
 export OF_NO_REFLASH_CURRENT_ORANGEFOX=1
+export FOX_VENDOR_BOOT_RECOVERY=1
 export OF_USE_GREEN_LED=0
 export OF_ENABLE_LPTOOLS=1
 export FOX_NO_BLANK_DT2W=1
