@@ -27,8 +27,6 @@ jobs:
         with:
           path: /home/runner/work/OFOX_X6525B
           ref: ${{ github.ref }}
-        default:
-          path: /home/runner/work/OFOX_X6525B
 
       - name: Set up Git
         run: |
