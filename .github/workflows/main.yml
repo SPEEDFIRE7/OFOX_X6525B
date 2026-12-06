@@ -1,4 +1,4 @@
-name: Download from Pixeldrain & Upload to GitHub
+name: Download from Pixeldrain & Push to Different Branch
 
 on:
   workflow_dispatch:
@@ -7,21 +7,21 @@ on:
         description: 'Pixeldrain file ID (from URL like https://pixeldrain.com/u/ID)'
         required: true
         default: 'Eps6rWHc'
-      target_repo:
-        description: 'Target GitHub repository URL (e.g., https://github.com/user/repo.git)'
+      target_branch:
+        description: 'Branch to push to in THIS repository'
         required: true
+        default: 'source-upload'
       commit_message:
         description: 'Commit message'
         required: false
         default: 'Upload OrangeFox source from Pixeldrain for Infinix X6525B'
-      branch:
-        description: 'Branch to push to'
-        required: false
-        default: 'main'
+
+permissions:
+  contents: write
 
 jobs:
   download-upload:
-    name: Download from Pixeldrain & Push to GitHub
+    name: Download from Pixeldrain & Push to Different Branch
     runs-on: ubuntu-latest
     timeout-minutes: 60
     
@@ -36,17 +36,14 @@ jobs:
           echo "Downloading from: $DIRECT_URL"
           curl -L -o "$ZIP_NAME" "$DIRECT_URL"
           
-          # Check if download succeeded
           if [ ! -f "$ZIP_NAME" ]; then
             echo "ERROR: Download failed"
             exit 1
           fi
           
-          # Check if it's a valid zip
           file "$ZIP_NAME"
           ls -la "$ZIP_NAME"
           
-          echo "zip_name=$ZIP_NAME" >> $GITHUB_OUTPUT
           echo "zip_path=$PWD/$ZIP_NAME" >> $GITHUB_OUTPUT
 
       - name: Extract archive
@@ -82,20 +79,20 @@ jobs:
           git add .
           git commit -m "${{ github.event.inputs.commit_message || 'Upload OrangeFox source from Pixeldrain for Infinix X6525B' }}"
 
-      - name: Push to GitHub repository
+      - name: Push to THIS repository (different branch)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
           cd "$SOURCE_DIR"
           
-          TARGET_REPO="${{ github.event.inputs.target_repo }}"
-          BRANCH="${{ github.event.inputs.branch || 'main' }}"
+          TARGET_BRANCH="${{ github.event.inputs.target_branch }}"
+          REPO_URL="https://github.com/${{ github.repository }}.git"
           
-          echo "Pushing to: $TARGET_REPO (branch: $BRANCH)"
+          echo "Pushing to current repo: $REPO_URL (branch: $TARGET_BRANCH)"
           
-          git remote add origin "$TARGET_REPO"
-          git push -u origin "$BRANCH":main --force
+          git remote add origin "$REPO_URL"
+          git push -u origin "HEAD:$TARGET_BRANCH" --force
 
       - name: Verify push
         run: |
@@ -103,6 +100,7 @@ jobs:
           cd "$SOURCE_DIR"
           git log --oneline -3
           echo "Remote: $(git remote get-url origin)"
+          echo "Pushed to branch: ${{ github.event.inputs.target_branch }}"
           echo "Files pushed:"
           git ls-files | head -30
 
@@ -111,7 +109,7 @@ jobs:
           echo "## ✅ Upload Complete"
           echo ""
           echo "**Source:** Pixeldrain ID: `${{ github.event.inputs.pixeldrain_id }}`"
-          echo "**Target:** `${{ github.event.inputs.target_repo }}`"
-          echo "**Branch:** `${{ github.event.inputs.branch || 'main' }}`"
+          echo "**Target Repository:** `${{ github.repository }}`"
+          echo "**Target Branch:** `${{ github.event.inputs.target_branch }}`"
           echo ""
-          echo "Files pushed to GitHub repository."
+          echo "Files pushed to a new branch in this repository."
