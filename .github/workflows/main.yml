@@ -1,4 +1,4 @@
-name: Download from Pixeldrain & Push to Different Branch
+name: Download from Pixeldrain & Commit to Branch
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         default: 'Eps6rWHc'
       target_branch:
-        description: 'Branch to push to in THIS repository'
+        description: 'Branch to commit to in THIS repository'
         required: true
         default: 'source-upload'
       commit_message:
@@ -20,8 +20,8 @@ permissions:
   contents: write
 
 jobs:
-  download-upload:
-    name: Download from Pixeldrain & Push to Different Branch
+  download-commit:
+    name: Download from Pixeldrain & Create Commit
     runs-on: ubuntu-latest
     timeout-minutes: 60
     
@@ -56,53 +56,112 @@ jobs:
           mkdir -p "$EXTRACT_DIR"
           unzip -q "$ZIP_PATH" -d "$EXTRACT_DIR"
           
-          # Find the actual source directory (might be nested)
+          # Find the actual source directory
           SOURCE_DIR=$(find "$EXTRACT_DIR" -maxdepth 2 -type f -name "BoardConfig.mk" | head -1 | xargs dirname)
           if [ -z "$SOURCE_DIR" ]; then
             SOURCE_DIR="$EXTRACT_DIR"
           fi
           
           echo "source_dir=$SOURCE_DIR" >> $GITHUB_OUTPUT
-          echo "Extracted source at: $SOURCE_DIR"
+          echo "Extracted at: $SOURCE_DIR"
           ls -la "$SOURCE_DIR"
 
-      - name: Configure Git
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Initialize Git repo with extracted source
-        run: |
-          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
-          cd "$SOURCE_DIR"
-          git init
-          git add .
-          git commit -m "${{ github.event.inputs.commit_message || 'Upload OrangeFox source from Pixeldrain for Infinix X6525B' }}"
-
-      - name: Push to THIS repository (different branch)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
-          cd "$SOURCE_DIR"
-          
-          TARGET_BRANCH="${{ github.event.inputs.target_branch }}"
-          REPO_URL="https://github.com/${{ github.repository }}.git"
-          
-          echo "Pushing to current repo: $REPO_URL (branch: $TARGET_BRANCH)"
-          
-          git remote add origin "$REPO_URL"
-          git push -u origin "HEAD:$TARGET_BRANCH" --force
-
-      - name: Verify push
-        run: |
-          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
-          cd "$SOURCE_DIR"
-          git log --oneline -3
-          echo "Remote: $(git remote get-url origin)"
-          echo "Pushed to branch: ${{ github.event.inputs.target_branch }}"
-          echo "Files pushed:"
-          git ls-files | head -30
+      - name: Create commit on branch (no git CLI)
+        id: commit
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            
+            const sourceDir = '${{ steps.extract.outputs.source_dir }}';
+            const branch = '${{ github.event.inputs.target_branch }}';
+            const message = '${{ github.event.inputs.commit_message }}';
+            const owner = '${{ github.repository_owner }}';
+            const repo = '${{ github.event.repository.name }}';
+            
+            // Get all files recursively
+            function getFiles(dir, base = '') {
+              let files = [];
+              const items = fs.readdirSync(dir);
+              for (const item of items) {
+                const fullPath = path.join(dir, item);
+                const relPath = path.join(base, item);
+                const stat = fs.statSync(fullPath);
+                if (stat.isDirectory()) {
+                  files = files.concat(getFiles(fullPath, relPath));
+                } else {
+                  files.push({ path: relPath, fullPath });
+                }
+              }
+              return files;
+            }
+            
+            const files = getFiles(sourceDir);
+            console.log(`Found ${files.length} files to commit`);
+            
+            // Get the latest commit SHA on target branch (or create new)
+            let parentSha = null;
+            try {
+              const ref = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${branch}`
+              });
+              parentSha = ref.data.object.sha;
+              console.log(`Branch exists, parent: ${parentSha}`);
+            } catch (e) {
+              console.log('Branch does not exist, creating new');
+            }
+            
+            // Create blobs for all files
+            const blobs = [];
+            for (const file of files) {
+              const content = fs.readFileSync(file.fullPath);
+              const blob = await github.rest.git.createBlob({
+                owner,
+                repo,
+                content: content.toString('base64'),
+                encoding: 'base64'
+              });
+              blobs.push({
+                path: file.path,
+                mode: '100644',
+                type: 'blob',
+                sha: blob.data.sha
+              });
+            }
+            
+            // Create tree
+            const tree = await github.rest.git.createTree({
+              owner,
+              repo,
+              tree: blobs,
+              base_tree: parentSha
+            });
+            
+            // Create commit
+            const commit = await github.rest.git.createCommit({
+              owner,
+              repo,
+              message,
+              tree: tree.data.sha,
+              parents: parentSha ? [parentSha] : []
+            });
+            
+            // Update ref (create or update branch)
+            await github.rest.git.updateRef({
+              owner,
+              repo,
+              ref: `heads/${branch}`,
+              sha: commit.data.sha,
+              force: true
+            });
+            
+            console.log(`✅ Commit created: ${commit.data.sha}`);
+            console.log(`✅ Branch ${branch} updated`);
+            
+            return { commitSha: commit.data.sha, branch };
 
       - name: Summary
         run: |
@@ -111,5 +170,6 @@ jobs:
           echo "**Source:** Pixeldrain ID: `${{ github.event.inputs.pixeldrain_id }}`"
           echo "**Target Repository:** `${{ github.repository }}`"
           echo "**Target Branch:** `${{ github.event.inputs.target_branch }}`"
+          echo "**Commit:** `${{ steps.commit.outputs.result }}`"
           echo ""
-          echo "Files pushed to a new branch in this repository."
+          echo "Files committed directly via GitHub API (no git CLI)."
