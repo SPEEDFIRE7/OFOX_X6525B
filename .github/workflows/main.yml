@@ -1,63 +1,117 @@
-name: Upload Source to Repository
+name: Download from Pixeldrain & Upload to GitHub
 
 on:
   workflow_dispatch:
     inputs:
+      pixeldrain_id:
+        description: 'Pixeldrain file ID (from URL like https://pixeldrain.com/u/ID)'
+        required: true
+        default: 'Eps6rWHc'
       target_repo:
-        description: 'Target repository URL (e.g., https://github.com/user/repo.git)'
+        description: 'Target GitHub repository URL (e.g., https://github.com/user/repo.git)'
         required: true
       commit_message:
         description: 'Commit message'
         required: false
-        default: 'Upload OrangeFox source for Infinix X6525B'
+        default: 'Upload OrangeFox source from Pixeldrain for Infinix X6525B'
       branch:
         description: 'Branch to push to'
         required: false
         default: 'main'
 
 jobs:
-  upload:
-    name: Upload Source Files
+  download-upload:
+    name: Download from Pixeldrain & Push to GitHub
     runs-on: ubuntu-latest
     timeout-minutes: 60
     
     steps:
-      - name: Checkout current directory
-        uses: actions/checkout@v4
-        with:
-          path: /home/runner/work/OFOX_X6525B
-          ref: ${{ github.ref }}
+      - name: Download from Pixeldrain
+        id: download
+        run: |
+          PIXELDRAIN_ID="${{ github.event.inputs.pixeldrain_id }}"
+          ZIP_NAME="pixeldrain_${PIXELDRAIN_ID}.zip"
+          DIRECT_URL="https://pixeldrain.com/api/file/${PIXELDRAIN_ID}"
+          
+          echo "Downloading from: $DIRECT_URL"
+          curl -L -o "$ZIP_NAME" "$DIRECT_URL"
+          
+          # Check if download succeeded
+          if [ ! -f "$ZIP_NAME" ]; then
+            echo "ERROR: Download failed"
+            exit 1
+          fi
+          
+          # Check if it's a valid zip
+          file "$ZIP_NAME"
+          ls -la "$ZIP_NAME"
+          
+          echo "zip_name=$ZIP_NAME" >> $GITHUB_OUTPUT
+          echo "zip_path=$PWD/$ZIP_NAME" >> $GITHUB_OUTPUT
 
-      - name: Set up Git
+      - name: Extract archive
+        id: extract
+        run: |
+          ZIP_PATH="${{ steps.download.outputs.zip_path }}"
+          EXTRACT_DIR="extracted_source"
+          
+          rm -rf "$EXTRACT_DIR"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$ZIP_PATH" -d "$EXTRACT_DIR"
+          
+          # Find the actual source directory (might be nested)
+          SOURCE_DIR=$(find "$EXTRACT_DIR" -maxdepth 2 -type f -name "BoardConfig.mk" | head -1 | xargs dirname)
+          if [ -z "$SOURCE_DIR" ]; then
+            SOURCE_DIR="$EXTRACT_DIR"
+          fi
+          
+          echo "source_dir=$SOURCE_DIR" >> $GITHUB_OUTPUT
+          echo "Extracted source at: $SOURCE_DIR"
+          ls -la "$SOURCE_DIR"
+
+      - name: Configure Git
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Initialize Git repo in current directory
+      - name: Initialize Git repo with extracted source
         run: |
-          cd /home/runner/work/OFOX_X6525B
+          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
+          cd "$SOURCE_DIR"
           git init
           git add .
-          git commit -m "${{ github.event.inputs.commit_message || 'Upload OrangeFox source for Infinix X6525B' }}"
+          git commit -m "${{ github.event.inputs.commit_message || 'Upload OrangeFox source from Pixeldrain for Infinix X6525B' }}"
 
-      - name: Add remote and push to repository
+      - name: Push to GitHub repository
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd /home/runner/work/OFOX_X6525B
-          git remote add origin "${{ github.event.inputs.target_repo }}"
-          git push -u origin "${{ github.event.inputs.branch || 'main' }}":main --force
+          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
+          cd "$SOURCE_DIR"
+          
+          TARGET_REPO="${{ github.event.inputs.target_repo }}"
+          BRANCH="${{ github.event.inputs.branch || 'main' }}"
+          
+          echo "Pushing to: $TARGET_REPO (branch: $BRANCH)"
+          
+          git remote add origin "$TARGET_REPO"
+          git push -u origin "$BRANCH":main --force
 
-      - name: Verify upload
+      - name: Verify push
         run: |
-          cd /home/runner/work/OFOX_X6525B
+          SOURCE_DIR="${{ steps.extract.outputs.source_dir }}"
+          cd "$SOURCE_DIR"
           git log --oneline -3
-          echo "Remote URL: $(git remote get-url origin)"
-          echo "Files in repo:"
-          ls -la
+          echo "Remote: $(git remote get-url origin)"
+          echo "Files pushed:"
+          git ls-files | head -30
 
-      - name: Output repository info
+      - name: Summary
         run: |
-          echo "Repository: ${{ github.event.inputs.target_repo }}"
-          echo "Branch: ${{ github.event.inputs.branch || 'main' }}"
-          echo "Commit: $(cd /home/runner/work/OFOX_X6525B && git rev-parse HEAD)"
+          echo "## ✅ Upload Complete"
+          echo ""
+          echo "**Source:** Pixeldrain ID: `${{ github.event.inputs.pixeldrain_id }}`"
+          echo "**Target:** `${{ github.event.inputs.target_repo }}`"
+          echo "**Branch:** `${{ github.event.inputs.branch || 'main' }}`"
+          echo ""
+          echo "Files pushed to GitHub repository."
