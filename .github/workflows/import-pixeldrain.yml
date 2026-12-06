@@ -1,0 +1,146 @@
+name: Import OFOX X6525B source from Pixeldrain
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: "Destination branch (main will not be modified)"
+        required: true
+        default: "OFOX_X6525B-source"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  import-source:
+    runs-on: namespace-profile-speed
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate branch name
+        id: branch
+        shell: bash
+        env:
+          INPUT_BRANCH: ${{ inputs.branch_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$INPUT_BRANCH" ]] || ! git check-ref-format --branch "$INPUT_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Invalid branch name: $INPUT_BRANCH"
+            exit 1
+          fi
+          if [[ "$INPUT_BRANCH" == "main" ]]; then
+            echo "::error::Refusing to write to main."
+            exit 1
+          fi
+          echo "name=$INPUT_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Download source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://pixeldrain.com/api/file/QuEpaG7j?download" \
+            --output "$RUNNER_TEMP/OFOX_X6525B-source.zip"
+          file "$RUNNER_TEMP/OFOX_X6525B-source.zip"
+          python3 - <<'PY'
+          import zipfile, os
+          p = os.path.join(os.environ["RUNNER_TEMP"], "OFOX_X6525B-source.zip")
+          if not zipfile.is_zipfile(p):
+              raise SystemExit("Downloaded file is not a valid ZIP archive.")
+          with zipfile.ZipFile(p) as z:
+              print(f"ZIP verified: {len(z.infolist())} entries")
+          PY
+
+      - name: Import ZIP while preserving repository workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, stat, zipfile, posixpath
+          from pathlib import PurePosixPath
+
+          archive = os.path.join(os.environ["RUNNER_TEMP"], "OFOX_X6525B-source.zip")
+          root = os.getcwd()
+
+          def safe_name(raw):
+              name = raw.replace("\\\\", "/")
+              path = PurePosixPath(name)
+              if path.is_absolute() or not path.parts:
+                  raise ValueError(f"Unsafe archive path: {raw!r}")
+              if any(part in ("", ".", "..") for part in path.parts):
+                  raise ValueError(f"Unsafe archive path: {raw!r}")
+              if path.parts[0] == ".git" or path.parts[0] == ".github":
+                  return None
+              return path
+
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  rel = safe_name(item.filename)
+                  if rel is None:
+                      print(f"Preserving repository metadata: {item.filename}")
+                      continue
+
+                  destination = os.path.join(root, *rel.parts)
+                  if os.path.commonpath([root, os.path.abspath(destination)]) != root:
+                      raise ValueError(f"Path escapes repository: {item.filename}")
+
+                  mode = (item.external_attr >> 16) & 0o170000
+                  if item.is_dir():
+                      os.makedirs(destination, exist_ok=True)
+                      continue
+
+                  os.makedirs(os.path.dirname(destination), exist_ok=True)
+
+                  if mode == stat.S_IFLNK:
+                      target = z.read(item).decode("utf-8")
+                      if os.path.isabs(target):
+                          raise ValueError(f"Absolute symlink rejected: {item.filename}")
+                      resolved = posixpath.normpath(posixpath.join(str(rel.parent), target))
+                      if resolved == ".." or resolved.startswith("../"):
+                          raise ValueError(f"Symlink escapes repository: {item.filename} -> {target}")
+                      if os.path.lexists(destination):
+                          if os.path.isdir(destination) and not os.path.islink(destination):
+                              raise ValueError(f"Cannot replace directory with symlink: {item.filename}")
+                          os.unlink(destination)
+                      os.symlink(target, destination)
+                  else:
+                      if os.path.islink(destination) or os.path.isdir(destination):
+                          raise ValueError(f"Refusing to overwrite non-file path: {item.filename}")
+                      with z.open(item) as src, open(destination, "wb") as dst:
+                          while True:
+                              chunk = src.read(1024 * 1024)
+                              if not chunk:
+                                  break
+                              dst.write(chunk)
+                      permissions = (item.external_attr >> 16) & 0o777
+                      if permissions:
+                          os.chmod(destination, permissions)
+
+          print("Source extracted; archive folder structure preserved.")
+          PY
+
+      - name: Commit and push to destination branch
+        shell: bash
+        env:
+          DEST_BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$DEST_BRANCH"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Import OFOX X6525B source from Pixeldrain"
+          git push --force origin "HEAD:refs/heads/$DEST_BRANCH"
+          echo "Source uploaded to branch: $DEST_BRANCH"
