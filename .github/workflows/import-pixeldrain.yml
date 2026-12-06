@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-delay 2 \
-            "https://pixeldrain.com/api/file/QuEpaG7j?download" \
+            "https://pixeldrain.com/api/file/Eps6rWHc?download" \
             --output "$RUNNER_TEMP/OFOX_X6525B-source.zip"
           file "$RUNNER_TEMP/OFOX_X6525B-source.zip"
           python3 - <<'PY'
